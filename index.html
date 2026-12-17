@@ -3,27 +3,36 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Photo Gallery</title>
+  <title>Dynamic Photo Gallery</title>
   <style>
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-    }
-
+    * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       background-color: #121212;
       color: #ffffff;
       padding: 40px 20px;
     }
-
-    h1 {
+    header {
       text-align: center;
-      margin-bottom: 30px;
-      font-weight: 300;
-      letter-spacing: 2px;
+      margin-bottom: 35px;
     }
+    h1 {
+      font-weight: 300;
+      letter-spacing: 3px;
+      margin-bottom: 12px;
+    }
+    .pick-btn {
+      display: none;
+      background: #2b2b2b;
+      color: #fff;
+      border: 1px solid #444;
+      padding: 10px 20px;
+      border-radius: 8px;
+      font-size: 14px;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+    .pick-btn:hover { background: #3d3d3d; }
 
     /* Responsive Gallery Grid */
     .gallery {
@@ -33,17 +42,15 @@
       max-width: 1200px;
       margin: 0 auto;
     }
-
     .gallery-item {
       position: relative;
       overflow: hidden;
       border-radius: 12px;
       background-color: #1e1e1e;
-      aspect-ratio: 1 / 1; /* Keeps all thumbnails uniform squares */
+      aspect-ratio: 1 / 1;
       box-shadow: 0 8px 16px rgba(0, 0, 0, 0.4);
       cursor: pointer;
     }
-
     .gallery-item img {
       width: 100%;
       height: 100%;
@@ -51,59 +58,51 @@
       display: block;
       transition: transform 0.35s ease, filter 0.35s ease;
     }
-
     .gallery-item:hover img {
       transform: scale(1.06);
       filter: brightness(1.08);
     }
 
-    /* Lightbox Modal */
+    /* Lightbox */
     .lightbox {
       display: none;
       position: fixed;
       inset: 0;
-      background: rgba(0, 0, 0, 0.9);
-      backdrop-filter: blur(5px);
+      background: rgba(0, 0, 0, 0.92);
+      backdrop-filter: blur(6px);
       justify-content: center;
       align-items: center;
       z-index: 1000;
       padding: 20px;
     }
-
-    .lightbox.active {
-      display: flex;
-    }
-
+    .lightbox.active { display: flex; }
     .lightbox img {
       max-width: 90%;
       max-height: 85vh;
       border-radius: 8px;
       box-shadow: 0 10px 30px rgba(0, 0, 0, 0.8);
     }
-
     .lightbox-close {
       position: absolute;
       top: 25px;
       right: 35px;
-      font-size: 36px;
-      color: #ffffff;
+      font-size: 38px;
+      color: #fff;
       cursor: pointer;
       user-select: none;
-      transition: opacity 0.2s;
-    }
-
-    .lightbox-close:hover {
-      opacity: 0.7;
     }
   </style>
 </head>
 <body>
 
-  <h1>GALLERY</h1>
+  <header>
+    <h1>GALLERY</h1>
+    <!-- Fallback button if opened via file:// without a server -->
+    <button id="pick-folder" class="pick-btn">Select "images/" Folder</button>
+  </header>
 
   <div id="gallery" class="gallery"></div>
 
-  <!-- Lightbox for full-size view -->
   <div id="lightbox" class="lightbox">
     <span id="lightbox-close" class="lightbox-close">&times;</span>
     <img id="lightbox-img" src="" alt="Enlarged view">
@@ -113,49 +112,79 @@
     const gallery = document.getElementById('gallery');
     const lightbox = document.getElementById('lightbox');
     const lightboxImg = document.getElementById('lightbox-img');
-    const lightboxClose = document.getElementById('lightbox-close');
+    const pickBtn = document.getElementById('pick-folder');
+    const imageExtensions = /\.(jpe?g|png|gif|webp|avif|svg)$/i;
 
-    const imageFolder = 'images/';
-
-    // List your image filenames inside the images/ folder here
-    const images = [
-      'photo1.jpg',
-      'photo2.jpg',
-      'photo3.png',
-      'photo4.webp'
-    ];
-
-    // Loop through images and build the gallery
-    images.forEach(filename => {
-      const fullPath = imageFolder + filename;
-
+    function addImageToGallery(src, altText) {
       const item = document.createElement('div');
       item.className = 'gallery-item';
 
       const img = document.createElement('img');
-      img.src = fullPath;
-      img.alt = filename;
+      img.src = src;
+      img.alt = altText;
       img.loading = 'lazy';
 
-      // Open lightbox on click
       item.addEventListener('click', () => {
-        lightboxImg.src = fullPath;
+        lightboxImg.src = src;
         lightbox.classList.add('active');
       });
 
       item.appendChild(img);
       gallery.appendChild(item);
+    }
+
+    // Method 1: Automatically fetch directory listing from local server (Python, Apache, Nginx, etc.)
+    async function loadFromServer() {
+      try {
+        const response = await fetch('images/');
+        if (!response.ok) throw new Error('Directory listing unavailable');
+        
+        const html = await response.text();
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        const links = Array.from(doc.querySelectorAll('a'));
+
+        let count = 0;
+        links.forEach(link => {
+          const href = link.getAttribute('href');
+          if (href && imageExtensions.test(href)) {
+            const cleanPath = href.startsWith('images/') ? href : 'images/' + href.replace(/^\.?\//, '');
+            addImageToGallery(cleanPath, decodeURIComponent(href));
+            count++;
+          }
+        });
+
+        if (count === 0) throw new Error('No images found in directory index');
+      } catch (err) {
+        // If opened directly via file:// or server disables directory index, show folder picker button
+        pickBtn.style.display = 'inline-block';
+      }
+    }
+
+    // Method 2: Browser File System Access API (Works offline without a server!)
+    pickBtn.addEventListener('click', async () => {
+      try {
+        const dirHandle = await window.showDirectoryPicker();
+        gallery.innerHTML = '';
+        for await (const entry of dirHandle.values()) {
+          if (entry.kind === 'file' && imageExtensions.test(entry.name)) {
+            const file = await entry.getFile();
+            const url = URL.createObjectURL(file);
+            addImageToGallery(url, entry.name);
+          }
+        }
+        pickBtn.style.display = 'none';
+      } catch (e) {
+        console.log('Folder selection canceled');
+      }
     });
 
-    // Close lightbox handlers
-    lightboxClose.addEventListener('click', () => lightbox.classList.remove('active'));
-    lightbox.addEventListener('click', (e) => {
-      if (e.target === lightbox) lightbox.classList.remove('active');
-    });
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') lightbox.classList.remove('active');
-    });
+    // Lightbox close events
+    document.getElementById('lightbox-close').addEventListener('click', () => lightbox.classList.remove('active'));
+    lightbox.addEventListener('click', (e) => { if (e.target === lightbox) lightbox.classList.remove('active'); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') lightbox.classList.remove('active'); });
+
+    // Start automatic scan
+    loadFromServer();
   </script>
-
 </body>
 </html>
